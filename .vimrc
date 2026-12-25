@@ -386,6 +386,39 @@ xnoremap p "0p
 " copy full file path to clipboard
 nnoremap <silent><Leader>gp :let @+ = expand("%:p")<cr>:echo "File path copied!"<cr>
 
+" Over ssh the "+ register is the REMOTE machine's clipboard (or nothing at all).
+" Send those yanks to the terminal you are sitting at with OSC 52 instead
+" (inside tmux this needs `set -s set-clipboard on`).
+if !empty($SSH_TTY)
+  let s:osc52_armed = 0
+
+  function! s:Osc52Send(text) abort
+    let l:b64 = system("base64 | tr -d '\n'", a:text)
+    call writefile(["\e]52;c;" . l:b64 . "\x07"], '/dev/tty', 'b')
+  endfunction
+
+  function! s:Osc52Arm() abort
+    let s:osc52_armed = 1
+    return ''
+  endfunction
+
+  function! s:Osc52OnYank() abort
+    if s:osc52_armed && v:event.operator ==# 'y'
+      let s:osc52_armed = 0
+      call s:Osc52Send(join(v:event.regcontents, "\n"))
+    endif
+  endfunction
+
+  augroup Osc52Clipboard
+    autocmd!
+    autocmd TextYankPost * call s:Osc52OnYank()
+  augroup END
+
+  noremap <expr> <Leader>y <SID>Osc52Arm() . 'y'
+  noremap <expr> <Leader>Y <SID>Osc52Arm() . 'Y'
+  nnoremap <silent><Leader>gp :call <SID>Osc52Send(expand("%:p"))<cr>:echo "File path copied!"<cr>
+endif
+
 " easy add file execution permissions
 nnoremap <silent><leader>gx :silent !chmod +x %<cr>:redraw!<cr>:echo "Executed: chmod +x " . expand("%")<cr>
 
